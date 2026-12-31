@@ -1,0 +1,1454 @@
+<!-- ... existing code ... -->
+  <title>SOLARIS SHORE — Photorealistic 3D Seashore Sanctuary</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Fonts: Cormorant Garamond, Plus Jakarta Sans, JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,400;1,600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js (graceful 2D canvas fallback handled in JS if offline/blocked) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Cormorant Garamond"', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --glass-bg: rgba(9, 15, 24, 0.58);
+      --glass-border: rgba(255, 255, 255, 0.18);
+      --ink: #f8fafc;
+      --accent: #38bdf8;
+      --grain-opacity: 0.035;
+      --bloom-opacity: 0.22;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background: #060b12;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      touch-action: pan-y;
+      background: #060b12;
+      color: var(--ink);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Full-viewport 3D WebGL / 2D fallback canvas (touch-action: none strictly on WebGL viewport) */
+    #scene-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      touch-action: none;
+    }
+
+    .film-grain {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: var(--grain-opacity);
+      background-image: radial-gradient(rgba(255, 255, 255, 0.5) 0.6px, transparent 0.6px);
+      background-size: 4px 4px;
+    }
+
+    .lens-bloom {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: var(--bloom-opacity);
+      background: radial-gradient(circle at 68% 22%, rgba(255, 224, 178, 0.34), transparent 56%);
+    }
+
+    .stereo-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      box-shadow: inset 10px 0 0 rgba(255, 40, 90, 0.18), inset -10px 0 0 rgba(0, 240, 255, 0.18);
+    }
+    body.stereo-preview .stereo-overlay { opacity: 1; }
+
+    .luxury-glass {
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    /* Keep heavy backdrop-filter strictly off mobile viewports for smooth 60fps and touch safety */
+    @media (min-width: 768px) {
+      .luxury-glass {
+        backdrop-filter: blur(10px) saturate(130%);
+        -webkit-backdrop-filter: blur(10px) saturate(130%);
+      }
+    }
+
+    button, a, input[type="range"] {
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+
+    .pill-action {
+      min-height: 44px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 36, 0.74);
+      color: #f8fafc;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
+    }
+    .pill-action:hover {
+      border-color: rgba(255, 255, 255, 0.5);
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .pill-action:active { transform: scale(0.96); }
+    .pill-action.is-active {
+      background: #f8fafc;
+      color: #09101a;
+      border-color: #ffffff;
+      font-weight: 700;
+    }
+
+    .cta-primary {
+      background: linear-gradient(135deg, #f8fafc 0%, #dbeafe 100%);
+      color: #071019;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      font-weight: 700;
+    }
+
+    input[type="range"].shore-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].shore-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 2.5px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    /* Collapsible Setup Drawer */
+    #setup-drawer {
+      position: fixed;
+      top: 4.5rem;
+      right: 1rem;
+      width: min(92vw, 356px);
+      max-height: calc(100vh - 5.75rem);
+      overflow-y: auto;
+      z-index: 60;
+      transform-origin: top right;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translate3d(0, -10px, 0) scale(0.97);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, visibility 0.22s ease;
+    }
+    #setup-drawer.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .editorial-card {
+      transition: transform 0.22s ease, border-color 0.25s ease;
+    }
+    .editorial-card:hover {
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .water-ripple-dot {
+      position: fixed;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.85);
+      pointer-events: none;
+      z-index: 30;
+      transform: translate(-50%, -50%) scale(0.3);
+      animation: rippleFade 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes rippleFade {
+      0% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.3); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(5.5); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Full-Viewport 3D Seashore Canvas -->
+  <canvas id="scene-canvas" aria-label="Interactive 3D Seashore Viewport"></canvas>
+  <div class="lens-bloom" aria-hidden="true"></div>
+  <div class="film-grain" aria-hidden="true"></div>
+  <div class="stereo-overlay" aria-hidden="true"></div>
+
+  <!-- Minimal Floating Top Bar -->
+  <header class="fixed top-3 left-0 right-0 z-50 px-3 sm:px-6 pointer-events-none">
+    <nav class="luxury-glass rounded-full px-3.5 sm:px-5 py-2 max-w-7xl mx-auto flex items-center justify-between gap-2 pointer-events-auto">
+      <a href="#top" class="flex items-center gap-2.5 shrink-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.85)]"></span>
+        <span class="font-serif italic text-xl sm:text-2xl leading-none tracking-wide text-white">Solaris</span>
+        <span class="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.2em] text-slate-300">Shore 3D</span>
+      </a>
+
+      <div class="hidden md:flex items-center gap-1">
+        <button type="button" data-preset="golden" class="preset-btn pill-action is-active px-3 py-1.5">Golden Hour</button>
+        <button type="button" data-preset="blue" class="preset-btn pill-action px-3 py-1.5">Blue Hour</button>
+        <button type="button" data-preset="noon" class="preset-btn pill-action px-3 py-1.5">High Noon</button>
+        <button type="button" data-preset="storm" class="preset-btn pill-action px-3 py-1.5">Stormy Swell</button>
+        <button type="button" data-preset="moon" class="preset-btn pill-action px-3 py-1.5">Moonlight</button>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button type="button" id="audio-toggle" class="pill-action px-3 sm:px-3.5 py-1.5 flex items-center gap-1.5" aria-pressed="false">
+          <span id="audio-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="audio-label">Audio</span>
+        </button>
+        <button type="button" id="drawer-toggle" class="pill-action cta-primary px-3.5 sm:px-4 py-1.5" aria-expanded="false" aria-controls="setup-drawer">
+          Setups
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Collapsible Setup Drawer -->
+  <aside id="setup-drawer" class="luxury-glass rounded-3xl p-5 space-y-5" aria-label="Shoreline Setups and Effects Rig">
+    <div class="flex items-center justify-between border-b border-white/15 pb-3">
+      <div>
+        <h2 class="font-serif italic text-2xl leading-none text-white">Shoreline Rig</h2>
+        <p class="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-300 mt-1">Shaders &bull; Camera &bull; Audio</p>
+      </div>
+      <button type="button" id="drawer-close" class="pill-action w-10 h-10 text-xs" aria-label="Close Setup Drawer">✕</button>
+    </div>
+
+    <div class="flex items-center justify-between rounded-2xl bg-white/5 border border-white/10 px-3.5 py-2.5 font-mono text-[11px]">
+      <span class="text-slate-300">Live Telemetry</span>
+      <span id="drawer-perf" class="text-emerald-300">60 FPS &bull; DPR 1.5</span>
+    </div>
+
+    <div>
+      <div class="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-300 mb-2">Atmosphere Presets</div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button type="button" data-preset="golden" class="preset-btn pill-action is-active py-2">Golden Hour</button>
+        <button type="button" data-preset="blue" class="preset-btn pill-action py-2">Blue Hour</button>
+        <button type="button" data-preset="noon" class="preset-btn pill-action py-2">High Noon</button>
+        <button type="button" data-preset="storm" class="preset-btn pill-action py-2">Stormy Swell</button>
+        <button type="button" data-preset="moon" class="preset-btn pill-action py-2 col-span-2">Moonlight</button>
+      </div>
+    </div>
+
+    <div class="space-y-2.5 font-mono text-[10px] text-slate-200">
+      <div class="uppercase tracking-[0.2em] text-slate-400">Wave &amp; Shore Physics</div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Swell Height</span><span id="lbl-swell">1.05</span></div>
+        <input id="sl-swell" type="range" min="0.2" max="2.2" step="0.05" value="1.05" class="shore-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Tide Run-up</span><span id="lbl-tide">+0.00</span></div>
+        <input id="sl-tide" type="range" min="-0.85" max="0.95" step="0.05" value="0.0" class="shore-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Wetness Decay</span><span id="lbl-decay">0.28</span></div>
+        <input id="sl-decay" type="range" min="0.05" max="1.0" step="0.02" value="0.28" class="shore-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Foam Density</span><span id="lbl-foam">1.10</span></div>
+        <input id="sl-foam" type="range" min="0.2" max="2.0" step="0.05" value="1.10" class="shore-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between mb-1"><span>Exposure</span><span id="lbl-exp">1.08</span></div>
+        <input id="sl-exp" type="range" min="0.65" max="1.55" step="0.05" value="1.08" class="shore-slider" />
+      </div>
+    </div>
+
+    <div>
+      <div class="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400 mb-2">Camera Rig</div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button type="button" data-cam="shoreline" class="cam-btn pill-action is-active py-2">Shoreline</button>
+        <button type="button" data-cam="swash" class="cam-btn pill-action py-2">Low Swash</button>
+        <button type="button" data-cam="drone" class="cam-btn pill-action py-2">Aerial Drone</button>
+        <button type="button" data-cam="horizon" class="cam-btn pill-action py-2">Horizon</button>
+      </div>
+      <div class="mt-2.5 flex items-center justify-between gap-2">
+        <button type="button" id="tog-orbit" class="pill-action flex-1 py-2">Auto-Orbit: OFF</button>
+        <button type="button" id="tog-audio-drawer" class="pill-action flex-1 py-2">Surf Audio: OFF</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400 mb-2">Atmosphere &amp; Post</div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button type="button" id="tog-godrays" class="pill-action is-active py-2">God-Ray Glow</button>
+        <button type="button" id="tog-mist" class="pill-action is-active py-2">Spray Mist</button>
+        <button type="button" id="tog-sparkle" class="pill-action is-active py-2">Sun Sparkle</button>
+        <button type="button" id="tog-grain" class="pill-action is-active py-2">Film Grain</button>
+        <button type="button" id="tog-bloom" class="pill-action is-active py-2">Lens Bloom</button>
+        <button type="button" id="tog-stereo" class="pill-action py-2">Stereo 3D</button>
+      </div>
+    </div>
+
+    <button type="button" id="reset-rig" class="pill-action w-full py-2.5 text-amber-200 border-amber-300/35">Reset to Default Rig</button>
+  </aside>
+
+  <!-- Scrollable Foreground Copy & Quick Controls -->
+  <main id="top" class="relative z-10 w-full pointer-events-none">
+    <section class="min-h-screen flex flex-col justify-between px-4 sm:px-8 pt-24 pb-10 max-w-7xl mx-auto">
+      <div class="max-w-2xl mt-4 sm:mt-10 pointer-events-auto">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full luxury-glass font-mono text-[10px] uppercase tracking-[0.24em] text-amber-200 mb-5">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span>
+          PBR Rippled Sand &bull; PMREM Reflections &bull; Gerstner Surf
+        </div>
+
+        <h1 class="font-serif font-medium text-5xl sm:text-7xl lg:text-8xl leading-[0.94] tracking-tight text-white drop-shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
+          Where the <span class="italic text-amber-200">Tide</span> Breathes in 3D
+        </h1>
+
+        <p class="mt-5 text-sm sm:text-lg text-slate-100/90 max-w-xl leading-relaxed font-light drop-shadow">
+          Sculpted ripple-sand with footprints anchors the foreground while retreating swash leaves dark glistening wetness, multi-octave Gerstner crests, and a wide horizon.
+        </p>
+
+        <div class="mt-7 flex flex-wrap items-center gap-3">
+          <a href="#setups-deck" class="pill-action cta-primary px-6 py-3 text-xs uppercase tracking-[0.18em] inline-flex items-center">
+            Explore Setups &darr;
+          </a>
+          <button type="button" id="hero-open-drawer" class="pill-action px-6 py-3 text-xs uppercase tracking-[0.18em]">
+            Enter Setup Drawer
+          </button>
+          <button type="button" id="hero-splash-btn" class="pill-action px-5 py-3 text-xs uppercase tracking-[0.18em] border-amber-300/40 text-amber-200">
+            Trigger Swell Burst
+          </button>
+        </div>
+      </div>
+
+      <div id="setups-deck" class="luxury-glass rounded-3xl p-4 sm:p-6 mt-12 pointer-events-auto">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <span class="font-mono text-[10px] uppercase tracking-[0.22em] text-amber-200">Quick Shoreline Deck</span>
+            <h2 class="font-serif italic text-2xl sm:text-3xl text-white leading-tight">Atmosphere &amp; Camera Presets</h2>
+          </div>
+          <div class="font-mono text-[11px] text-slate-300">
+            Tap sea or sand for 3D spray &amp; ripples
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
+          <button type="button" data-preset="golden" class="preset-btn pill-action is-active py-2.5">Golden Hour</button>
+          <button type="button" data-preset="blue" class="preset-btn pill-action py-2.5">Blue Hour</button>
+          <button type="button" data-preset="noon" class="preset-btn pill-action py-2.5">High Noon</button>
+          <button type="button" data-preset="storm" class="preset-btn pill-action py-2.5">Stormy Swell</button>
+          <button type="button" data-preset="moon" class="preset-btn pill-action py-2.5 col-span-2 sm:col-span-1">Moonlight</button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button type="button" data-cam="shoreline" class="cam-btn pill-action is-active py-2.5">Shoreline</button>
+          <button type="button" data-cam="swash" class="cam-btn pill-action py-2.5">Low Swash</button>
+          <button type="button" data-cam="drone" class="cam-btn pill-action py-2.5">Aerial Drone</button>
+          <button type="button" data-cam="horizon" class="cam-btn pill-action py-2.5">Horizon</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="max-w-7xl mx-auto px-4 sm:px-8 py-16 space-y-8 pointer-events-auto">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <article class="editorial-card luxury-glass rounded-3xl p-6 sm:p-8">
+          <div class="font-mono text-[10px] uppercase tracking-[0.24em] text-amber-200">01 / PBR Sand &amp; Memory</div>
+          <h3 class="font-serif text-3xl text-white mt-2">Retreating Swash &amp; Drying</h3>
+          <p class="mt-3 text-sm text-slate-200/85 leading-relaxed">
+            Procedural albedo, roughness, and normal maps pair with an exponential wetness-decay buffer so every wave leaves glistening dark sand behind.
+          </p>
+        </article>
+
+        <article class="editorial-card luxury-glass rounded-3xl p-6 sm:p-8">
+          <div class="font-mono text-[10px] uppercase tracking-[0.24em] text-sky-300">02 / Beer-Lambert &amp; PMREM</div>
+          <h3 class="font-serif text-3xl text-white mt-2">Absorption &amp; Sky Reflections</h3>
+          <p class="mt-3 text-sm text-slate-200/85 leading-relaxed">
+            An on-the-fly PMREM environment map feeds wet pebbles, shells, and driftwood while Beer-Lambert tinting and SSS glow sculpt the swells.
+          </p>
+        </article>
+
+        <article class="editorial-card luxury-glass rounded-3xl p-6 sm:p-8">
+          <div class="font-mono text-[10px] uppercase tracking-[0.24em] text-emerald-300">03 / Run-Up Surf Foley</div>
+          <h3 class="font-serif text-3xl text-white mt-2">Filtered Pink Noise &amp; Wind</h3>
+          <p class="mt-3 text-sm text-slate-200/85 leading-relaxed">
+            Web Audio surf and coastal breeze modulate directly with wave run-up height, while raycasted taps launch 3D mist puffs and surface rings.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /* =========================================================================
+       1. RIG STATE & FIVE ATMOSPHERE PRESETS
+    ========================================================================= */
+    const PRESETS = {
+      golden: {
+        skyTop: [0.11, 0.22, 0.42], skyHorizon: [0.98, 0.62, 0.34], sunColor: [1.0, 0.72, 0.40],
+        waterDeep: [0.02, 0.11, 0.22], waterShallow: [0.14, 0.42, 0.49], sss: [0.98, 0.54, 0.28],
+        sandDry: [0.85, 0.72, 0.55], sandWet: [0.19, 0.14, 0.11],
+        sunElev: 14, exposure: 1.08, swell: 1.05, foam: 1.10, fogColor: 0x5c3c36, godRayAlpha: 0.28
+      },
+      blue: {
+        skyTop: [0.04, 0.09, 0.24], skyHorizon: [0.24, 0.44, 0.68], sunColor: [0.68, 0.82, 1.0],
+        waterDeep: [0.01, 0.06, 0.16], waterShallow: [0.06, 0.27, 0.40], sss: [0.18, 0.62, 0.84],
+        sandDry: [0.46, 0.47, 0.54], sandWet: [0.09, 0.11, 0.16],
+        sunElev: 8, exposure: 1.02, swell: 0.95, foam: 1.05, fogColor: 0x1b2d47, godRayAlpha: 0.14
+      },
+      noon: {
+        skyTop: [0.07, 0.35, 0.76], skyHorizon: [0.66, 0.88, 0.97], sunColor: [1.0, 0.98, 0.92],
+        waterDeep: [0.01, 0.19, 0.36], waterShallow: [0.09, 0.58, 0.66], sss: [0.16, 0.88, 0.84],
+        sandDry: [0.91, 0.83, 0.68], sandWet: [0.28, 0.23, 0.18],
+        sunElev: 58, exposure: 1.14, swell: 0.85, foam: 0.95, fogColor: 0x93cae4, godRayAlpha: 0.20
+      },
+      storm: {
+        skyTop: [0.08, 0.11, 0.16], skyHorizon: [0.27, 0.33, 0.39], sunColor: [0.76, 0.81, 0.86],
+        waterDeep: [0.015, 0.06, 0.11], waterShallow: [0.08, 0.22, 0.28], sss: [0.20, 0.46, 0.50],
+        sandDry: [0.44, 0.40, 0.36], sandWet: [0.10, 0.09, 0.08],
+        sunElev: 20, exposure: 0.94, swell: 1.95, foam: 1.75, fogColor: 0x26313d, godRayAlpha: 0.06
+      },
+      moon: {
+        skyTop: [0.01, 0.02, 0.06], skyHorizon: [0.06, 0.14, 0.26], sunColor: [0.62, 0.82, 1.0],
+        waterDeep: [0.005, 0.03, 0.09], waterShallow: [0.02, 0.24, 0.36], sss: [0.10, 0.86, 0.78],
+        sandDry: [0.20, 0.22, 0.29], sandWet: [0.04, 0.06, 0.10],
+        sunElev: 34, exposure: 0.98, swell: 1.05, foam: 1.30, fogColor: 0x0a1628, godRayAlpha: 0.16
+      }
+    };
+
+    const rig = {
+      preset: 'golden',
+      cameraMode: 'shoreline',
+      swell: 1.05,
+      tide: 0.0,
+      wetDecay: 0.28,
+      foam: 1.10,
+      exposure: 1.08,
+      autoOrbit: false,
+      godRays: true,
+      mist: true,
+      sparkle: true,
+      grain: true,
+      bloom: true,
+      stereo: false,
+      audio: false,
+      burst: 0,
+      wetnessMemory: 0.45,
+      scrollProgress: 0,
+      pointerX: 0,
+      pointerY: 0,
+      ripples: [],
+      mistPuffs: [],
+    };
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const isMobileViewport = () => window.innerWidth < 768;
+    const getCappedDPR = () => Math.min(window.devicePixelRatio || 1, 1.5);
+
+    /* =========================================================================
+       2. PROCEDURAL WEB AUDIO SURF FOLEY (RUN-UP MODULATED PINK NOISE + BREEZE)
+    ========================================================================= */
+    const audioEngine = {
+      ctx: null, surfGain: null, surfFilter: null, windGain: null, initialized: false,
+      init() {
+        if (this.initialized) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        const sr = this.ctx.sampleRate;
+
+        // Filtered pink noise for surf run-up & backwash
+        const surfBuf = this.ctx.createBuffer(1, sr * 4, sr);
+        const sData = surfBuf.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+        for (let i = 0; i < sData.length; i++) {
+          const w = Math.random() * 2 - 1;
+          b0 = 0.99886 * b0 + w * 0.0555179;
+          b1 = 0.99332 * b1 + w * 0.0750759;
+          b2 = 0.96900 * b2 + w * 0.1538520;
+          b3 = 0.86650 * b3 + w * 0.3104856;
+          b4 = 0.55000 * b4 + w * 0.5329522;
+          b5 = -0.7616 * b5 - w * 0.0168980;
+          sData[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.032;
+          b6 = w * 0.115926;
+        }
+        const surfSrc = this.ctx.createBufferSource();
+        surfSrc.buffer = surfBuf;
+        surfSrc.loop = true;
+        this.surfFilter = this.ctx.createBiquadFilter();
+        this.surfFilter.type = 'lowpass';
+        this.surfFilter.frequency.value = 380;
+        this.surfGain = this.ctx.createGain();
+        this.surfGain.gain.value = 0.0;
+        surfSrc.connect(this.surfFilter);
+        this.surfFilter.connect(this.surfGain);
+        this.surfGain.connect(this.ctx.destination);
+        surfSrc.start();
+
+        // Gentle coastal breeze (brownish band-passed noise)
+        const windBuf = this.ctx.createBuffer(1, sr * 3, sr);
+        const wData = windBuf.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < wData.length; i++) {
+          const white = Math.random() * 2 - 1;
+          wData[i] = (lastOut + 0.02 * white) / 1.02 * 0.14;
+          lastOut = wData[i];
+        }
+        const windSrc = this.ctx.createBufferSource();
+        windSrc.buffer = windBuf;
+        windSrc.loop = true;
+        const windFilter = this.ctx.createBiquadFilter();
+        windFilter.type = 'bandpass';
+        windFilter.frequency.value = 260;
+        windFilter.Q.value = 0.7;
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0.0;
+        windSrc.connect(windFilter);
+        windFilter.connect(this.windGain);
+        this.windGain.connect(this.ctx.destination);
+        windSrc.start();
+
+        this.initialized = true;
+      },
+      setEnabled(on) {
+        if (on) {
+          this.init();
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+          if (this.surfGain && this.windGain) {
+            this.surfGain.gain.setTargetAtTime(0.32, this.ctx.currentTime, 0.25);
+            this.windGain.gain.setTargetAtTime(0.16, this.ctx.currentTime, 0.35);
+          }
+        } else if (this.ctx && this.surfGain && this.windGain) {
+          this.surfGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.15);
+          this.windGain.gain.setTargetAtTime(0.0, this.ctx.currentTime, 0.15);
+        }
+      },
+      modulateRunUp(runUp01, swell) {
+        if (!this.initialized || !rig.audio || !this.surfFilter || !this.surfGain) return;
+        const cutoff = 190 + runUp01 * 860 * clamp(swell, 0.4, 1.9);
+        this.surfFilter.frequency.setTargetAtTime(cutoff, this.ctx.currentTime, 0.08);
+        this.surfGain.gain.setTargetAtTime(0.14 + runUp01 * 0.28, this.ctx.currentTime, 0.08);
+      },
+      spraySpark() {
+        if (!this.initialized || !rig.audio || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(760 + Math.random() * 540, now);
+        osc.frequency.exponentialRampToValueAtTime(210, now + 0.06);
+        g.gain.setValueAtTime(0.04, now);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 0.065);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.07);
+      }
+    };
+
+    /* =========================================================================
+       3. PROCEDURAL PBR CANVAS TEXTURES (ALBEDO, ROUGHNESS, BUMP)
+    ========================================================================= */
+    function createSandPBRTextures() {
+      const size = 256;
+      const albedoCanvas = document.createElement('canvas');
+      const roughCanvas = document.createElement('canvas');
+      const bumpCanvas = document.createElement('canvas');
+      albedoCanvas.width = roughCanvas.width = bumpCanvas.width = size;
+      albedoCanvas.height = roughCanvas.height = bumpCanvas.height = size;
+
+      const aCtx = albedoCanvas.getContext('2d');
+      const rCtx = roughCanvas.getContext('2d');
+      const bCtx = bumpCanvas.getContext('2d');
+
+      const aImg = aCtx.createImageData(size, size);
+      const rImg = rCtx.createImageData(size, size);
+      const bImg = bCtx.createImageData(size, size);
+
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const u = x / size;
+          const v = y / size;
+          const ripple = Math.sin(v * Math.PI * 22.0 + Math.sin(u * Math.PI * 6.0) * 1.35) * 0.5 + 0.5;
+          const grain = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+          const n = grain - Math.floor(grain);
+          const idx = (y * size + x) * 4;
+
+          const base = 188 + ripple * 34 + (n - 0.5) * 26;
+          aImg.data[idx] = clamp(base * 1.04, 0, 255);
+          aImg.data[idx + 1] = clamp(base * 0.96, 0, 255);
+          aImg.data[idx + 2] = clamp(base * 0.84, 0, 255);
+          aImg.data[idx + 3] = 255;
+
+          const rough = clamp(175 + (1 - ripple) * 52 + (n - 0.5) * 28, 80, 255);
+          rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rough;
+          rImg.data[idx + 3] = 255;
+
+          const bump = clamp(90 + ripple * 115 + n * 48, 0, 255);
+          bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bump;
+          bImg.data[idx + 3] = 255;
+        }
+      }
+
+      aCtx.putImageData(aImg, 0, 0);
+      rCtx.putImageData(rImg, 0, 0);
+      bCtx.putImageData(bImg, 0, 0);
+
+      const configure = (tex, isSRGB) => {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(16, 6);
+        if (isSRGB && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+      };
+
+      return {
+        albedo: configure(new THREE.CanvasTexture(albedoCanvas), true),
+        roughness: configure(new THREE.CanvasTexture(roughCanvas), false),
+        bump: configure(new THREE.CanvasTexture(bumpCanvas), false),
+      };
+    }
+
+    /* =========================================================================
+       4. THREE.JS 3D SEASHORE ENGINE (FOREGROUNDSAND -> SWASH -> SEA -> SKY)
+    ========================================================================= */
+    const canvas = document.getElementById('scene-canvas');
+    const hasWebGL = (() => {
+      try {
+        const test = document.createElement('canvas');
+        return Boolean(window.THREE && (test.getContext('webgl2') || test.getContext('webgl')));
+      } catch (_) { return false; }
+    })();
+
+    let renderer, scene, camera, pmremGenerator, envRT = null;
+    let skyMat, waterMat, sandMat, godRaySprite, sprayPoints, grassMesh, pebbleMesh, shellMesh, driftwoodGroup;
+    let lastEnvPreset = '';
+    const SPRAY_COUNT = 340;
+    const sprayPos = new Float32Array(SPRAY_COUNT * 3);
+    const sprayVel = new Float32Array(SPRAY_COUNT * 3);
+    const sprayLife = new Float32Array(SPRAY_COUNT);
+
+    const curColors = {
+      skyTop: new THREE.Vector3(...PRESETS.golden.skyTop),
+      skyHorizon: new THREE.Vector3(...PRESETS.golden.skyHorizon),
+      sunColor: new THREE.Vector3(...PRESETS.golden.sunColor),
+      waterDeep: new THREE.Vector3(...PRESETS.golden.waterDeep),
+      waterShallow: new THREE.Vector3(...PRESETS.golden.waterShallow),
+      sss: new THREE.Vector3(...PRESETS.golden.sss),
+      sandDry: new THREE.Vector3(...PRESETS.golden.sandDry),
+      sandWet: new THREE.Vector3(...PRESETS.golden.sandWet),
+    };
+
+    // Sculpted beachfront height: foreground (+Z) rises gently with dunes & swash slope into sea (-Z)
+    function beachHeight(x, z) {
+      const slope = clamp((z - 1.0) * 0.165, -2.5, 5.4);
+      const undulation = Math.sin(x * 0.08) * 0.24 + Math.cos(x * 0.035 + z * 0.05) * 0.35;
+      const dune = Math.max(0, (z - 15.5) * 0.16) * (0.55 + 0.45 * Math.sin(x * 0.12));
+      return slope + undulation + dune;
+    }
+
+    function createGodRayTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(128, 128, 4, 128, 128, 126);
+      grad.addColorStop(0.0, 'rgba(255, 244, 214, 0.95)');
+      grad.addColorStop(0.28, 'rgba(255, 210, 155, 0.42)');
+      grad.addColorStop(1.0, 'rgba(255, 190, 130, 0.0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 256, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function rebuildPMREMFromSky(presetName) {
+      if (!renderer || !pmremGenerator || lastEnvPreset === presetName) return;
+      lastEnvPreset = presetName;
+      const p = PRESETS[presetName];
+      const envScene = new THREE.Scene();
+      const envGeo = new THREE.SphereGeometry(40, 24, 16);
+      const envMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        uniforms: {
+          uTop: { value: new THREE.Color(...p.skyTop) },
+          uHor: { value: new THREE.Color(...p.skyHorizon) },
+          uSun: { value: new THREE.Color(...p.sunColor) },
+        },
+        vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `uniform vec3 uTop,uHor,uSun; varying vec3 vD; void main(){ float h=clamp(vD.y,0.0,1.0); vec3 c=mix(uHor,uTop,pow(h,0.55)); c+=uSun*pow(max(dot(vD,normalize(vec3(0.42,0.26,-0.87))),0.0),18.0); gl_FragColor=vec4(c,1.0); }`
+      });
+      envScene.add(new THREE.Mesh(envGeo, envMat));
+      if (envRT) envRT.dispose();
+      envRT = pmremGenerator.fromScene(envScene, 0.04);
+      scene.environment = envRT.texture;
+      envGeo.dispose();
+      envMat.dispose();
+    }
+
+    function initThreeScene() {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(getCappedDPR());
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = rig.exposure;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(PRESETS.golden.fogColor, 0.0078);
+
+      pmremGenerator = new THREE.PMREMGenerator(renderer);
+      pmremGenerator.compileEquirectangularShader();
+      rebuildPMREMFromSky(rig.preset);
+
+      camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 340);
+      camera.position.set(0, 4.2, 21.0);
+
+      // 1. Rayleigh/Mie Sky Dome
+      skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 },
+          uSunDir: { value: new THREE.Vector3(0.42, 0.25, -0.87).normalize() },
+          uSkyTop: { value: curColors.skyTop },
+          uSkyHorizon: { value: curColors.skyHorizon },
+          uSunColor: { value: curColors.sunColor },
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          uniform vec3 uSkyTop;
+          uniform vec3 uSkyHorizon;
+          uniform vec3 uSunColor;
+          varying vec3 vWorldPos;
+
+          float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float noise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }
+
+          void main() {
+            vec3 dir = normalize(vWorldPos);
+            float h = clamp(dir.y, 0.0, 1.0);
+            // Rayleigh zenith-to-horizon gradient
+            vec3 col = mix(uSkyHorizon, uSkyTop, pow(h, 0.54));
+
+            // Mie forward-scattering sun/moon halo + disc
+            float sunDot = max(dot(dir, uSunDir), 0.0);
+            float mie = pow(sunDot, 7.0) * 0.36 + pow(sunDot, 42.0) * 0.55 + smoothstep(0.9982, 0.9996, sunDot) * 2.8;
+            col += uSunColor * mie;
+
+            if (dir.y > 0.025) {
+              vec2 uv = dir.xz / (dir.y + 0.2) * 1.2 + vec2(uTime * 0.012, -uTime * 0.004);
+              float cloud = noise(uv * 2.1) * 0.62 + noise(uv * 4.6) * 0.38;
+              float mask = smoothstep(0.55, 0.85, cloud) * smoothstep(0.025, 0.3, dir.y) * (1.0 - smoothstep(0.58, 0.95, dir.y));
+              col = mix(col, mix(uSkyHorizon, uSunColor, 0.45), mask * 0.38);
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      scene.add(new THREE.Mesh(new THREE.SphereGeometry(200, 32, 24), skyMat));
+
+      // Optional God-Ray / Crepuscular Glow Sprite
+      godRaySprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: createGodRayTexture(),
+          transparent: true,
+          opacity: 0.28,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      godRaySprite.scale.set(68, 36, 1);
+      scene.add(godRaySprite);
+
+      // 2. Sculpted Foreground Beach with Procedural PBR Maps & Real-Time Wetness Memory
+      const pbr = createSandPBRTextures();
+      const sandGeo = new THREE.PlaneGeometry(190, 56, 112, 60);
+      sandGeo.rotateX(-Math.PI / 2);
+      sandGeo.translate(0, 0, 14);
+      const sPos = sandGeo.attributes.position;
+      for (let i = 0; i < sPos.count; i++) {
+        sPos.setY(i, beachHeight(sPos.getX(i), sPos.getZ(i)));
+      }
+      sandGeo.computeVertexNormals();
+
+      sandMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uTide: { value: 0 },
+          uWetMemory: { value: 0.45 },
+          uAlbedoMap: { value: pbr.albedo },
+          uRoughMap: { value: pbr.roughness },
+          uBumpMap: { value: pbr.bump },
+          uSunDir: { value: new THREE.Vector3(0.42, 0.25, -0.87).normalize() },
+          uSunColor: { value: curColors.sunColor },
+          uSandDry: { value: curColors.sandDry },
+          uSandWet: { value: curColors.sandWet },
+        },
+        vertexShader: `
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uTide;
+          uniform float uWetMemory;
+          uniform sampler2D uAlbedoMap;
+          uniform sampler2D uRoughMap;
+          uniform sampler2D uBumpMap;
+          uniform vec3 uSunDir;
+          uniform vec3 uSunColor;
+          uniform vec3 uSandDry;
+          uniform vec3 uSandWet;
+          varying vec3 vWorldPos;
+          varying vec3 vNormal;
+          varying vec2 vUv;
+
+          void main() {
+            vec2 tileUv = vWorldPos.xz * 0.14;
+            vec3 texAlb = texture2D(uAlbedoMap, tileUv).rgb;
+            float texRough = texture2D(uRoughMap, tileUv).r;
+            float texBump = texture2D(uBumpMap, tileUv).r;
+
+            // Subtle shoreline footprints in the dry/damp foreground band
+            float fpBand = smoothstep(10.5, 13.5, vWorldPos.z) * (1.0 - smoothstep(20.5, 24.5, vWorldPos.z));
+            float stepRow = fract(vWorldPos.z * 0.72 + sin(vWorldPos.x * 0.25) * 0.4);
+            float stepCol = abs(fract((vWorldPos.x + (floor(vWorldPos.z * 0.72) * 0.45)) * 0.42) - 0.5);
+            float footprint = fpBand * smoothstep(0.18, 0.04, stepCol) * smoothstep(0.24, 0.06, abs(stepRow - 0.5)) * 0.32;
+
+            // Real-time wave run-up + exponential drying memory mask
+            float runUp = 5.4 + uTide * 5.2 + sin(uTime * 0.58) * 1.45;
+            float activeWet = 1.0 - smoothstep(runUp - 1.2, runUp + 2.8, vWorldPos.z);
+            float memoryBand = (1.0 - smoothstep(runUp + 1.0, runUp + 9.2, vWorldPos.z)) * uWetMemory;
+            float wetness = clamp(max(activeWet, memoryBand * 0.78) + footprint * 0.55, 0.0, 1.0);
+
+            vec3 dryCol = uSandDry * mix(vec3(0.84), texAlb * 1.18, 0.65);
+            vec3 wetCol = uSandWet * mix(vec3(0.65), texAlb * 0.75, 0.55);
+            vec3 albedo = mix(dryCol, wetCol, wetness) * (1.0 - footprint * 0.35);
+
+            vec3 n = normalize(vNormal + vec3((texBump - 0.5) * 0.26, 0.0, (texRough - 0.5) * 0.22));
+            float diff = max(dot(n, uSunDir), 0.16);
+
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            vec3 H = normalize(uSunDir + V);
+            float shininess = mix(18.0, 165.0, wetness);
+            float spec = pow(max(dot(n, H), 0.0), shininess) * wetness * 1.45;
+
+            vec3 col = albedo * diff * (0.64 + uSunColor * 0.62) + uSunColor * spec;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
+      const sandMesh = new THREE.Mesh(sandGeo, sandMat);
+      sandMesh.receiveShadow = true;
+      scene.add(sandMesh);
+
+      // 3. Mid-Ground & Horizon Gerstner Ocean with Beer-Lambert Tinting, SSS & Swash Tongues
+      const waterGeo = new THREE.PlaneGeometry(280, 210, 144, 112);
+      waterGeo.rotateX(-Math.PI / 2);
+      waterGeo.translate(0, 0, -94);
+
+      const rippleUniforms = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -999, 0));
+
+      waterMat = new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: {
+          uTime: { value: 0 },
+          uSwell: { value: 1.05 },
+          uTide: { value: 0.0 },
+          uFoam: { value: 1.10 },
+          uSparkle: { value: 1.0 },
+          uSunDir: { value: new THREE.Vector3(0.42, 0.25, -0.87).normalize() },
+          uSunColor: { value: curColors.sunColor },
+          uSkyHorizon: { value: curColors.skyHorizon },
+          uSkyTop: { value: curColors.skyTop },
+          uWaterDeep: { value: curColors.waterDeep },
+          uWaterShallow: { value: curColors.waterShallow },
+          uSSS: { value: curColors.sss },
+          uRipples: { value: rippleUniforms },
+        },
+        vertexShader: `
+          uniform float uTime;
+          uniform float uSwell;
+          uniform float uTide;
+          uniform vec4 uRipples[6];
+
+          varying vec3 vWorldPos;
+          varying float vCrest;
+
+          vec3 gerstner(vec2 pos, vec2 dir, float steep, float wl, float speed, inout float crest) {
+            float k = 6.2831853 / wl;
+            float c = sqrt(9.8 / k) * speed;
+            vec2 d = normalize(dir);
+            float f = k * (dot(d, pos) - c * uTime);
+            float a = steep / k;
+            crest += steep * pow(max(sin(f), 0.0), 2.0);
+            return vec3(d.x * (a * cos(f)), a * sin(f), d.y * (a * cos(f)));
+          }
+
+          void main() {
+            vec3 pos = position;
+            pos.y += uTide * 0.45;
+            float crest = 0.0;
+            vec3 disp = vec3(0.0);
+
+            disp += gerstner(pos.xz, vec2(0.12, 0.99), 0.26 * uSwell, 30.0, 0.85, crest);
+            disp += gerstner(pos.xz, vec2(-0.26, 0.96), 0.16 * uSwell, 15.0, 1.05, crest);
+            disp += gerstner(pos.xz, vec2(0.46, 0.88), 0.10 * uSwell, 7.6, 1.25, crest);
+            disp += gerstner(pos.xz, vec2(-0.62, 0.78), 0.05 * uSwell, 3.9, 1.45, crest);
+
+            for (int i = 0; i < 6; i++) {
+              vec4 r = uRipples[i];
+              float age = uTime - r.z;
+              if (age >= 0.0 && age < 4.5) {
+                float dist = length(pos.xz - r.xy);
+                float ring = sin((dist - age * 5.8) * 3.1) * exp(-abs(dist - age * 5.8) * 0.42) * exp(-age * 0.8);
+                disp.y += ring * 0.34 * r.w;
+                crest += max(ring * 0.6, 0.0);
+              }
+            }
+
+            pos += disp;
+            vec4 wp = modelMatrix * vec4(pos, 1.0);
+            vWorldPos = wp.xyz;
+            vCrest = clamp(crest, 0.0, 1.6);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uFoam;
+          uniform float uSparkle;
+          uniform vec3 uSunDir;
+          uniform vec3 uSunColor;
+          uniform vec3 uSkyHorizon;
+          uniform vec3 uSkyTop;
+          uniform vec3 uWaterDeep;
+          uniform vec3 uWaterShallow;
+          uniform vec3 uSSS;
+
+          varying vec3 vWorldPos;
+          varying float vCrest;
+
+          float hash21(vec2 p) {
+            p = fract(p * vec2(234.34, 435.345));
+            p += dot(p, p + 34.23);
+            return fract(p.x * p.y);
+          }
+
+          void main() {
+            vec3 dx = dFdx(vWorldPos);
+            vec3 dy = dFdy(vWorldPos);
+            vec3 N = normalize(cross(dx, dy));
+            if (length(N) < 0.001) N = vec3(0.0, 1.0, 0.0);
+
+            vec3 V = normalize(cameraPosition - vWorldPos);
+            // Schlick Fresnel
+            float cosTheta = max(dot(N, V), 0.0);
+            float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
+
+            // Beer-Lambert exponential absorption from shallow swash to deep sea
+            float depthDist = clamp((-vWorldPos.z + 10.0) * 0.032, 0.0, 4.0);
+            vec3 absorption = exp(-vec3(0.42, 0.14, 0.07) * depthDist * 2.4);
+            vec3 body = mix(uWaterDeep * absorption, uWaterShallow, exp(-depthDist * 0.85));
+
+            // Subsurface scattering backlit crest glow
+            float sss = pow(clamp(dot(V, -uSunDir + N * 0.65), 0.0, 1.0), 3.0) * vCrest;
+            body += uSSS * sss * 0.62;
+
+            vec3 R = reflect(-V, N);
+            vec3 refl = mix(uSkyHorizon, uSkyTop, clamp(R.y * 1.35, 0.0, 1.0));
+            vec3 col = mix(body, refl, clamp(fresnel * 0.9, 0.0, 0.96));
+
+            vec3 H = normalize(uSunDir + V);
+            float spec = pow(max(dot(N, H), 0.0), 260.0) * 2.6 * uSparkle;
+            col += uSunColor * spec;
+
+            // Animated swash/backwash foam lace + cellular foam breakup
+            float cell = hash21(floor(vWorldPos.xz * 2.4 + vec2(uTime * 0.4, -uTime * 0.9)));
+            float tongue = sin(vWorldPos.x * 0.72 + sin(vWorldPos.z * 0.45) * 1.8 + uTime * 1.6) * 0.5 + 0.5;
+            float swashLace = smoothstep(-2.5, 9.5, vWorldPos.z) * (0.45 + 0.55 * tongue) * (0.55 + 0.45 * cell);
+            float crestFoam = smoothstep(0.44, 1.18, vCrest) * (0.65 + 0.35 * cell);
+            float foamMask = clamp((swashLace * 0.86 + crestFoam * 0.64) * uFoam, 0.0, 0.96);
+            col = mix(col, vec3(0.97, 0.99, 1.0), foamMask);
+
+            float alpha = clamp(0.84 + (1.0 - fresnel) * 0.14 + foamMask * 0.14, 0.82, 0.99);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `
+      });
+      const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+      scene.add(waterMesh);
+
+      // 4. Instanced Smooth Pebbles, Wet Shells & Swaying Beach Grass (PMREM-lit)
+      const dummy = new THREE.Object3D();
+
+      pebbleMesh = new THREE.InstancedMesh(
+        new THREE.DodecahedronGeometry(0.38, 1),
+        new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.34, metalness: 0.12, envMapIntensity: 1.15 }),
+        110
+      );
+      for (let i = 0; i < 110; i++) {
+        const x = (Math.random() - 0.5) * 70;
+        const z = 7.5 + Math.random() * 20;
+        dummy.position.set(x, beachHeight(x, z) + 0.05, z);
+        dummy.rotation.set(Math.random() * 2, Math.random() * 2, Math.random() * 2);
+        const s = 0.35 + Math.random() * 1.25;
+        dummy.scale.set(s * 1.35, s * 0.55, s);
+        dummy.updateMatrix();
+        pebbleMesh.setMatrixAt(i, dummy.matrix);
+      }
+      scene.add(pebbleMesh);
+
+      shellMesh = new THREE.InstancedMesh(
+        new THREE.ConeGeometry(0.24, 0.16, 6),
+        new THREE.MeshStandardMaterial({ color: 0xf3e4d3, roughness: 0.28, metalness: 0.08, envMapIntensity: 1.25 }),
+        36
+      );
+      for (let i = 0; i < 36; i++) {
+        const x = (Math.random() - 0.5) * 54;
+        const z = 9.0 + Math.random() * 14;
+        dummy.position.set(x, beachHeight(x, z) + 0.06, z);
+        dummy.rotation.set(Math.PI * 0.45, Math.random() * Math.PI * 2, 0);
+        const s = 0.65 + Math.random() * 0.7;
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        shellMesh.setMatrixAt(i, dummy.matrix);
+      }
+      scene.add(shellMesh);
+
+      const bladeGeo = new THREE.PlaneGeometry(0.14, 1.5, 1, 3);
+      bladeGeo.translate(0, 0.75, 0);
+      grassMesh = new THREE.InstancedMesh(
+        bladeGeo,
+        new THREE.MeshStandardMaterial({ color: 0x7e8e64, roughness: 0.84, side: THREE.DoubleSide }),
+        150
+      );
+      for (let i = 0; i < 150; i++) {
+        const x = (Math.random() - 0.5) * 78;
+        const z = 19.5 + Math.random() * 16;
+        dummy.position.set(x, beachHeight(x, z) - 0.04, z);
+        dummy.rotation.set(0, Math.random() * Math.PI, 0);
+        dummy.scale.set(1, 0.75 + Math.random() * 1.15, 1);
+        dummy.updateMatrix();
+        grassMesh.setMatrixAt(i, dummy.matrix);
+      }
+      scene.add(grassMesh);
+
+      // 5. Sculpted Weathered Driftwood Log Partially Embedded in Upper Sand
+      driftwoodGroup = new THREE.Group();
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3d34, roughness: 0.88, envMapIntensity: 0.7 });
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 6.8, 9), woodMat);
+      trunk.rotation.z = Math.PI / 2 - 0.05;
+      trunk.rotation.y = 0.26;
+      trunk.position.set(-6.8, beachHeight(-6.8, 16.0) + 0.16, 16.0);
+      driftwoodGroup.add(trunk);
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.16, 2.2, 7), woodMat);
+      branch.position.set(-4.6, beachHeight(-4.6, 15.4) + 0.58, 15.4);
+      branch.rotation.z = -0.68;
+      driftwoodGroup.add(branch);
+      scene.add(driftwoodGroup);
+
+      // 6. Interactive 3D Spray Droplets & Mist Puffs
+      for (let i = 0; i < SPRAY_COUNT; i++) {
+        sprayPos[i * 3] = (Math.random() - 0.5) * 68;
+        sprayPos[i * 3 + 1] = 0.5 + Math.random() * 2.2;
+        sprayPos[i * 3 + 2] = -2 + Math.random() * 13;
+        sprayLife[i] = Math.random();
+      }
+      const sprayGeo = new THREE.BufferGeometry();
+      sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+      sprayPoints = new THREE.Points(
+        sprayGeo,
+        new THREE.PointsMaterial({ color: 0xf8fafc, size: 0.38, transparent: true, opacity: 0.65, depthWrite: false })
+      );
+      scene.add(sprayPoints);
+
+      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x3b2f26, 0.92));
+      const dirLight = new THREE.DirectionalLight(0xffd2a6, 1.55);
+      dirLight.position.set(18, 12, -24);
+      scene.add(dirLight);
+
+      // Raycasted tap/click on sea or shore for 3D spray bursts & surface rings
+      const rayTargets = [waterMesh, sandMesh];
+      canvas.addEventListener('pointerdown', (e) => {
+        const dot = document.createElement('div');
+        dot.className = 'water-ripple-dot';
+        dot.style.left = `${e.clientX}px`;
+        dot.style.top = `${e.clientY}px`;
+        document.body.appendChild(dot);
+        setTimeout(() => dot.remove(), 720);
+
+        const ndc = new THREE.Vector2(
+          (e.clientX / window.innerWidth) * 2 - 1,
+          -(e.clientY / window.innerHeight) * 2 + 1
+        );
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(rayTargets, false);
+        if (hits.length > 0) {
+          const pt = hits[0].point;
+          const nowSec = performance.now() * 0.001;
+          rig.ripples.push({ x: pt.x, z: pt.z, start: nowSec, amp: 1.45 });
+          if (rig.ripples.length > 6) rig.ripples.shift();
+
+          // Launch a burst of 3D spray droplets from the hit point
+          let spawned = 0;
+          for (let i = 0; i < SPRAY_COUNT && spawned < 34; i++) {
+            if (sprayLife[i] <= 0.08 || spawned < 12) {
+              sprayPos[i * 3] = pt.x + (Math.random() - 0.5) * 2.2;
+              sprayPos[i * 3 + 1] = pt.y + 0.25;
+              sprayPos[i * 3 + 2] = pt.z + (Math.random() - 0.5) * 2.2;
+              sprayVel[i * 3] = (Math.random() - 0.5) * 4.5;
+              sprayVel[i * 3 + 1] = 3.2 + Math.random() * 4.5;
+              sprayVel[i * 3 + 2] = (Math.random() - 0.5) * 4.5;
+              sprayLife[i] = 1.0;
+              spawned++;
+            }
+          }
+          audioEngine.spraySpark();
+        }
+      }, { passive: true });
+    }
+
+    /* =========================================================================
+       5. UI WIRING & DRAWER TELEMETRY
+    ========================================================================= */
+    function applyPreset(name) {
+      const p = PRESETS[name];
+      if (!p) return;
+      rig.preset = name;
+      rig.swell = p.swell; rig.foam = p.foam; rig.exposure = p.exposure;
+      document.getElementById('sl-swell').value = p.swell.toFixed(2); document.getElementById('lbl-swell').textContent = p.swell.toFixed(2);
+      document.getElementById('sl-foam').value = p.foam.toFixed(2); document.getElementById('lbl-foam').textContent = p.foam.toFixed(2);
+      document.getElementById('sl-exp').value = p.exposure.toFixed(2); document.getElementById('lbl-exp').textContent = p.exposure.toFixed(2);
+      document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.toggle('is-active', btn.dataset.preset === name));
+      rebuildPMREMFromSky(name);
+    }
+
+    function setCameraMode(mode) {
+      rig.cameraMode = mode;
+      document.querySelectorAll('.cam-btn').forEach(btn => btn.classList.toggle('is-active', btn.dataset.cam === mode));
+    }
+
+    document.querySelectorAll('.preset-btn').forEach(btn => btn.addEventListener('click', () => applyPreset(btn.dataset.preset)));
+    document.querySelectorAll('.cam-btn').forEach(btn => btn.addEventListener('click', () => setCameraMode(btn.dataset.cam)));
+
+    const drawer = document.getElementById('setup-drawer');
+    const drawerToggle = document.getElementById('drawer-toggle');
+    function setDrawerOpen(open) {
+      drawer.classList.toggle('is-open', open);
+      drawerToggle.setAttribute('aria-expanded', String(open));
+    }
+    drawerToggle.addEventListener('click', () => setDrawerOpen(!drawer.classList.contains('is-open')));
+    document.getElementById('drawer-close').addEventListener('click', () => setDrawerOpen(false));
+    document.getElementById('hero-open-drawer').addEventListener('click', () => setDrawerOpen(true));
+
+    function syncAudioButtons() {
+      const topBtn = document.getElementById('audio-toggle');
+      const drawerBtn = document.getElementById('tog-audio-drawer');
+      topBtn.classList.toggle('is-active', rig.audio);
+      topBtn.setAttribute('aria-pressed', String(rig.audio));
+      document.getElementById('audio-dot').className = `w-2 h-2 rounded-full ${rig.audio ? 'bg-emerald-400' : 'bg-slate-400'}`;
+      document.getElementById('audio-label').textContent = rig.audio ? 'Surf On' : 'Audio';
+      drawerBtn.classList.toggle('is-active', rig.audio);
+      drawerBtn.textContent = rig.audio ? 'Surf Audio: ON' : 'Surf Audio: OFF';
+    }
+    document.getElementById('audio-toggle').addEventListener('click', () => {
+      rig.audio = !rig.audio;
+      audioEngine.setEnabled(rig.audio);
+      syncAudioButtons();
+    });
+    document.getElementById('tog-audio-drawer').addEventListener('click', () => {
+      rig.audio = !rig.audio;
+      audioEngine.setEnabled(rig.audio);
+      syncAudioButtons();
+    });
+
+    document.getElementById('hero-splash-btn').addEventListener('click', () => {
+      rig.burst = 1.0;
+      rig.wetnessMemory = 1.0;
+      rig.ripples.push({ x: (Math.random() - 0.5) * 24, z: 2, start: performance.now() * 0.001, amp: 2.2 });
+      audioEngine.spraySpark();
+    });
+
+    const bindSlider = (id, lblId, key, fmtFn) => {
+      const el = document.getElementById(id), lbl = document.getElementById(lblId);
+      el.addEventListener('input', () => { const v = parseFloat(el.value); rig[key] = v; lbl.textContent = fmtFn(v); });
+    };
+    bindSlider('sl-swell', 'lbl-swell', 'swell', v => v.toFixed(2));
+    bindSlider('sl-tide', 'lbl-tide', 'tide', v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`);
+    bindSlider('sl-decay', 'lbl-decay', 'wetDecay', v => v.toFixed(2));
+    bindSlider('sl-foam', 'lbl-foam', 'foam', v => v.toFixed(2));
+    bindSlider('sl-exp', 'lbl-exp', 'exposure', v => v.toFixed(2));
+
+    const orbitBtn = document.getElementById('tog-orbit');
+    orbitBtn.addEventListener('click', () => {
+      rig.autoOrbit = !rig.autoOrbit;
+      orbitBtn.classList.toggle('is-active', rig.autoOrbit);
+      orbitBtn.textContent = rig.autoOrbit ? 'Auto-Orbit: ON' : 'Auto-Orbit: OFF';
+    });
+
+    const bindToggle = (id, key, onApply) => {
+      const btn = document.getElementById(id);
+      btn.addEventListener('click', () => { rig[key] = !rig[key]; btn.classList.toggle('is-active', rig[key]); if (onApply) onApply(rig[key]); });
+    };
+    bindToggle('tog-godrays', 'godRays', v => { if (godRaySprite) godRaySprite.visible = v; });
+    bindToggle('tog-mist', 'mist', v => { if (sprayPoints) sprayPoints.visible = v; });
+    bindToggle('tog-sparkle', 'sparkle');
+    bindToggle('tog-grain', 'grain', v => document.documentElement.style.setProperty('--grain-opacity', v ? '0.035' : '0'));
+    bindToggle('tog-bloom', 'bloom', v => document.documentElement.style.setProperty('--bloom-opacity', v ? '0.22' : '0'));
+    bindToggle('tog-stereo', 'stereo', v => document.body.classList.toggle('stereo-preview', v));
+
+    document.getElementById('reset-rig').addEventListener('click', () => {
+      applyPreset('golden'); setCameraMode('shoreline');
+      rig.tide = 0; rig.wetDecay = 0.28; rig.autoOrbit = false; rig.audio = false;
+      audioEngine.setEnabled(false); syncAudioButtons();
+      orbitBtn.classList.remove('is-active'); orbitBtn.textContent = 'Auto-Orbit: OFF';
+      document.getElementById('sl-tide').value = 0; document.getElementById('lbl-tide').textContent = '+0.00';
+      document.getElementById('sl-decay').value = 0.28; document.getElementById('lbl-decay').textContent = '0.28';
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      rig.pointerX = (e.clientX / window.innerWidth) * 2 - 1;
+      rig.pointerY = (e.clientY / window.innerHeight) * 2 - 1;
+    }, { passive: true });
+
+    window.addEventListener('scroll', () => {
+      const maxS = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      rig.scrollProgress = clamp((window.scrollY || 0) / maxS, 0, 1);
+    }, { passive: true });
+
+    window.addEventListener('resize', () => {
+      if (!renderer || !camera) return;
+      renderer.setPixelRatio(getCappedDPR());
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+    }, { passive: true });
+
+    /* =========================================================================
+       6. 60FPS ANIMATION LOOP
+    ========================================================================= */
+    if (hasWebGL) initThreeScene();
+
+    let lastTime = performance.now(), fpsFrames = 0, fpsAcc = 0;
+    const perfEl = document.getElementById('drawer-perf');
+
+    function animate(now) {
+      const dt = Math.min(0.05, (now - lastTime) * 0.001);
+      lastTime = now;
+      const t = now * 0.001;
+
+      fpsFrames++; fpsAcc += dt;
+      if (fpsAcc >= 0.5) {
+        const fps = Math.round(fpsFrames / fpsAcc);
+        perfEl.textContent = `${fps} FPS • DPR ${getCappedDPR().toFixed(1)}`;
+        fpsFrames = 0; fpsAcc = 0;
+      }
+
+      rig.burst = Math.max(0, rig.burst - dt * 1.4);
+
+      // Wave run-up phase drives wetness memory & Web Audio surf modulation
+      const runUpPhase = 0.5 + 0.5 * Math.sin(t * 0.58);
+      rig.wetnessMemory = clamp(
+        lerp(rig.wetnessMemory, runUpPhase, dt * rig.wetDecay * 1.4) + rig.burst * 0.08,
+        0.12,
+        1.0
+      );
+      audioEngine.modulateRunUp(runUpPhase, rig.swell);
+
+      if (hasWebGL && renderer && scene && camera) {
+        const p = PRESETS[rig.preset];
+        const blend = 0.06;
+        curColors.skyTop.lerp(new THREE.Vector3(...p.skyTop), blend);
+        curColors.skyHorizon.lerp(new THREE.Vector3(...p.skyHorizon), blend);
+        curColors.sunColor.lerp(new THREE.Vector3(...p.sunColor), blend);
+        curColors.waterDeep.lerp(new THREE.Vector3(...p.waterDeep), blend);
+        curColors.waterShallow.lerp(new THREE.Vector3(...p.waterShallow), blend);
+        curColors.sss.lerp(new THREE.Vector3(...p.sss), blend);
+        curColors.sandDry.lerp(new THREE.Vector3(...p.sandDry), blend);
+        curColors.sandWet.lerp(new THREE.Vector3(...p.sandWet), blend);
+
+        const elevRad = THREE.MathUtils.degToRad(p.sunElev);
+        const sunDir = new THREE.Vector3(0.42, Math.sin(elevRad), -Math.cos(elevRad)).normalize();
+
+        skyMat.uniforms.uTime.value = t;
+        skyMat.uniforms.uSunDir.value.copy(sunDir);
+
+        if (godRaySprite && rig.godRays) {
+          godRaySprite.position.copy(sunDir).multiplyScalar(135);
+          godRaySprite.material.opacity = p.godRayAlpha * (0.85 + 0.15 * Math.sin(t * 0.7));
+        }
+
+        sandMat.uniforms.uTime.value = t;
+        sandMat.uniforms.uTide.value = rig.tide;
+        sandMat.uniforms.uWetMemory.value = rig.wetnessMemory;
+        sandMat.uniforms.uSunDir.value.copy(sunDir);
+
+        waterMat.uniforms.uTime.value = t;
+        waterMat.uniforms.uSwell.value = rig.swell + rig.burst * 0.65;
+        waterMat.uniforms.uTide.value = rig.tide;
+        waterMat.uniforms.uFoam.value = rig.foam;
+        waterMat.uniforms.uSparkle.value = rig.sparkle ? 1.0 : 0.0;
+        waterMat.uniforms.uSunDir.value.copy(sunDir);
+
+        for (let i = 0; i < 6; i++) {
+          const r = rig.ripples[i];
+          if (r && (t - r.start) < 4.5) waterMat.uniforms.uRipples.value[i].set(r.x, r.z, r.start, r.amp);
+          else waterMat.uniforms.uRipples.value[i].set(0, 0, -999, 0);
+        }
+
+        // Update 3D spray droplets with gravity + ambient surf mist
+        if (sprayPoints && rig.mist) {
+          for (let i = 0; i < SPRAY_COUNT; i++) {
+            if (sprayLife[i] > 0.08) {
+              sprayPos[i * 3] += sprayVel[i * 3] * dt;
+              sprayPos[i * 3 + 1] += sprayVel[i * 3 + 1] * dt;
+              sprayPos[i * 3 + 2] += sprayVel[i * 3 + 2] * dt;
+              sprayVel[i * 3 + 1] -= 9.8 * dt;
+              sprayLife[i] = Math.max(0, sprayLife[i] - dt * 1.15);
+              if (sprayPos[i * 3 + 1] < 0.05) sprayLife[i] = 0;
+            } else {
+              const bx = ((i * 19.7) % 68) - 34;
+              const bz = 1.5 + ((i * 7.3) % 9.5);
+              sprayPos[i * 3] = bx + Math.sin(t * 1.2 + i) * 0.6;
+              sprayPos[i * 3 + 1] = 0.45 + Math.abs(Math.cos(t * 1.5 + i)) * 1.05 * rig.swell;
+              sprayPos[i * 3 + 2] = bz + Math.sin(t * 0.58) * 1.2;
+            }
+          }
+          sprayPoints.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // Mandatory spatial framing: elevated beachfront vantage looking toward -Z horizon
+        let targetX = rig.pointerX * 4.2;
+        let targetY = 4.2 + rig.scrollProgress * 11.5 - rig.pointerY * 0.85;
+        let targetZ = 21.0 - rig.scrollProgress * 4.0;
+        let lookY = 0.6 + rig.tide * 0.25;
+        let lookZ = -28.0;
+
+        if (rig.autoOrbit) {
+          targetX = Math.sin(t * 0.22) * 13.5;
+          targetY = 5.4 + rig.scrollProgress * 7.5;
+          targetZ = 20.0 + Math.cos(t * 0.18) * 3.0;
+        } else if (rig.cameraMode === 'swash') {
+          targetY = 1.85 + rig.scrollProgress * 2.5;
+          targetZ = 15.5;
+          lookY = 0.35;
+        } else if (rig.cameraMode === 'drone') {
+          targetY = 18.5 + Math.sin(t * 0.24) * 1.8;
+          targetZ = 25.0;
+          lookY = -1.2;
+        } else if (rig.cameraMode === 'horizon') {
+          targetY = 6.2;
+          targetZ = 12.0;
+          lookY = 1.8;
+          lookZ = -48.0;
+        }
+
+        camera.position.x = lerp(camera.position.x, targetX, 0.05);
+        camera.position.y = lerp(camera.position.y, targetY, 0.05);
+        camera.position.z = lerp(camera.position.z, targetZ, 0.05);
+        camera.lookAt(0, lookY, lookZ);
+
+        renderer.toneMappingExposure = rig.exposure;
+        scene.fog.color.setHex(p.fogColor);
+        renderer.render(scene, camera);
+      } else {
+        const ctx2 = canvas.getContext('2d');
+        const w = window.innerWidth, h = window.innerHeight;
+        canvas.width = w; canvas.height = h;
+        const skyGrad = ctx2.createLinearGradient(0, 0, 0, h * 0.52);
+        skyGrad.addColorStop(0, '#182447');
+        skyGrad.addColorStop(1, '#f48c62');
+        ctx2.fillStyle = skyGrad;
+        ctx2.fillRect(0, 0, w, h * 0.52);
+
+        const seaGrad = ctx2.createLinearGradient(0, h * 0.52, 0, h * 0.76);
+        seaGrad.addColorStop(0, '#12364d');
+        seaGrad.addColorStop(1, '#2d7a8a');
+        ctx2.fillStyle = seaGrad;
+        ctx2.fillRect(0, h * 0.52, w, h * 0.24);
+
+        const sandGrad = ctx2.createLinearGradient(0, h * 0.72, 0, h);
+        sandGrad.addColorStop(0, '#5a493c');
+        sandGrad.addColorStop(1, '#d9be9d');
+        ctx2.fillStyle = sandGrad;
+        ctx2.fillRect(0, h * 0.72, w, h * 0.28);
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
